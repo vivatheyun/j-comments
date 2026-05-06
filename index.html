@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>J-DT | Advanced GeoTIFF 3D Viewer</title>
+    <!-- CesiumJS -->
+    <link href="https://cesium.com/downloads/cesiumjs/releases/1.116/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
+    <script src="https://cesium.com/downloads/cesiumjs/releases/1.116/Build/Cesium/Cesium.js"></script>
+    <!-- GeoTIFF.js -->
+    <script src="https://cdn.jsdelivr.net/npm/geotiff"></script>
+    <!-- Proj4.js for Coordinate Conversion -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.0/proj4.js"></script>
+    <!-- Shp.js for Shapefile support -->
+    <script src="https://unpkg.com/shpjs@latest/dist/shp.js"></script>
+    <!-- Web-IFC for BIM support -->
+    <script type="module">
+        import * as WebIFC from 'https://unpkg.com/web-ifc@0.0.44/web-ifc-api.js';
+        window.WebIFC = WebIFC;
+    </script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+    <div id="cesiumContainer"></div>
+
+    <!-- Layer Control Panel (Left) -->
+    <div id="layer-panel" class="side-panel">
+        <div class="panel-header">
+            <span>Contents Manager</span>
+            <div id="upload-trigger" class="upload-trigger">
+                <span class="upload-plus">+</span>
+                <span>Upload</span>
+            </div>
+        </div>
+        <div id="layer-list" class="layer-list hidden"></div>
+    </div>
+
+    <!-- Basemap Control (Top Right) -->
+    <div id="basemap-control" class="basemap-control">
+        <div class="map-type-group">
+            <button id="btn-osm" class="base-btn active" data-type="osm">일반지도</button>
+            <button id="btn-satellite" class="base-btn" data-type="satellite">위성지도</button>
+        </div>
+        <div class="map-tool-group">
+            <button id="btn-home" class="tool-btn" title="홈 (대한민국)">🏠</button>
+            <button id="btn-compass" class="tool-btn" title="나침반 (정북 방향)">🧭</button>
+            <button id="btn-terrain-alpha" class="tool-btn" title="지형 투명화">👻</button>
+        </div>
+    </div>
+
+    <!-- Apps Management Panel (Bottom Right) -->
+    <div id="apps-panel" class="apps-panel minimized">
+        <div class="apps-header">
+            <span class="panel-title">Apps Manager</span>
+            <div class="apps-actions">
+                <button id="btn-add-apps" class="apps-btn add" title="앱 등록">등록</button>
+                <button id="btn-remove-apps" class="apps-btn remove" title="앱 삭제">삭제</button>
+                <button id="btn-min-apps" class="apps-btn min" title="최소화">−</</button>
+            </div>
+        </div>
+        <div id="apps-list" class="apps-list">
+            <div class="empty-msg">등록된 앱이 없습니다.</div>
+        </div>
+    </div>
+
+    <!-- Apps Registration Modal -->
+    <div id="apps-modal" class="modal hidden">
+        <div class="modal-content apps-modal-content">
+            <div class="modal-header">
+                <h3>🚀 앱 스토어</h3>
+            </div>
+            <div class="apps-modal-body">
+                <!-- Left: Categories -->
+                <div class="apps-categories">
+                    <div class="category-item active" data-cat="measurement">측정 도구</div>
+                    <div class="category-item" data-cat="analysis">분석 도구</div>
+                    <div class="category-item" data-cat="bim">BIM / 설계</div>
+                    <div class="category-item user-reg-cat" data-cat="custom">✨ 기능 등록</div>
+                </div>
+                <!-- Right: App List -->
+                <div class="apps-list-container">
+                    <div class="apps-scroll-area">
+                        <div id="apps-reg-list" class="apps-reg-list">
+                            <!-- Items will be injected by JS based on category -->
+                        </div>
+                        <!-- 사용자 기능 등록 폼 -->
+                        <div id="user-app-form" class="user-app-form hidden">
+                            <div class="form-header-sub">🛠️ 사용자 기능 정의</div>
+                            
+                            <!-- 샘플 라이브러리 영역 개선 -->
+                            <div class="sample-library">
+                                <div class="sample-header">
+                                    <span class="sample-title">📚 코드 라이브러리</span>
+                                    <a href="https://sandcastle.cesium.com/" target="_blank" class="sandcastle-link">Cesium Sandcastle 🚀</a>
+                                </div>
+                                <div class="sample-chips-wrap">
+                                    <div class="sample-group-label">기본 도구</div>
+                                    <button class="sample-chip" data-type="dist">📏 거리 분석</button>
+                                    <button class="sample-chip" data-type="area">📐 면적 분석</button>
+                                    <button class="sample-chip" data-type="korea">🇰🇷 한국 이동</button>
+                                    <div class="sample-group-label">시각 효과 (Sandcastle형)</div>
+                                    <button class="sample-chip" data-type="snow" title="기상 시뮬레이션: 눈 내리는 효과">❄️ 눈(Snow)</button>
+                                    <button class="sample-chip" data-type="rain" title="기상 시뮬레이션: 비 내리는 효과">🌧️ 비(Rain)</button>
+                                    <button class="sample-chip" data-type="shadow" title="실시간 태양 위치 및 그림자 시뮬레이션">☀️ 그림자/시간</button>
+                                    <button class="sample-chip" data-type="alpha" title="지하 가시화를 위한 지표면 투명화">👻 지표 투명화</button>
+                                </div>
+                            </div>
+
+                            <div class="user-form-group">
+                                <label>기능 명칭</label>
+                                <input type="text" id="user-app-name" placeholder="예: 사용자 거리 측정">
+                            </div>
+                            <div class="user-form-group">
+                                <div class="label-row">
+                                    <label>기능 이미지 (이모지 또는 이미지 URL)</label>
+                                    <a href="https://getemoji.com/" target="_blank" class="external-link">이모지 찾기 🔗</a>
+                                </div>
+                                <input type="text" id="user-app-icon" placeholder="이모지 또는 이미지 URL (https://...)">
+                                <div class="code-tip">※ 이미지 URL을 입력하면 외부 이미지를 아이콘으로 사용합니다.</div>
+                            </div>
+                            <div class="user-form-group">
+                                <label>소스 코드 (JavaScript)</label>
+                                <textarea id="user-app-source" spellcheck="false" placeholder="// 예시: 거리 측정 로직
+clearAllMeasurement();
+startMeasurement('distance');"></textarea>
+                                <div class="code-tip">※ viewer, Cesium, clearAllMeasurement() 등을 사용할 수 있습니다.</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 버튼 영역 (하단 고정) -->
+                    <div class="apps-modal-footer-inner">
+                        <button id="apps-modal-confirm" class="modal-confirm">등록</button>
+                        <button id="apps-modal-close" class="modal-cancel">닫기</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="ui-overlay">
+        <header>
+            <div class="logo">J-DT <span style="font-size:16px; font-weight:600">3D Viewer&ensp;&ensp;</span>
+            </div>
+            <div class="status-indicator">
+                <span class="dot"></span>Ready
+            </div>
+        </header>
+
+        <!-- Drop Zone (Initially Hidden) -->
+        <div id="drop-zone" class="drop-zone hidden">
+            <div id="close-drop-zone" class="close-zone">✕</div>
+            <div class="drop-zone-content">
+                <div class="icon">🛰️</div>
+                <h3>데이터 업로드</h3>
+                <p>TIFF, SHP, IFC, 3D 모델 및 텍스처 이미지를 함께 드래그하세요.</p>
+                <div class="upload-btn">파일 선택</div>
+            </div>
+            <input type="file" id="file-input" hidden multiple accept=".tif,.tiff,.zip,.ifc,.obj,.fbx,.3ds,.dae,.jpg,.png,.jpeg">
+        </div>
+
+        <!-- Loader -->
+        <div id="loader" class="loader hidden">
+            <div class="spinner"></div>
+            <p id="loader-text">데이터 분석 및 3D 가공 중...</p>
+            <div id="progress-container" class="progress-container">
+                <div id="progress-bar" class="progress-bar"></div>
+            </div>
+        </div>
+
+        <!-- CRS + Data Info Modal (Combined) -->
+        <div id="crs-modal" class="modal hidden">
+            <div class="modal-content">
+                <!-- Section 1: Data Info -->
+                <div class="modal-section data-info-section">
+                    <h3>📋 데이터 정보</h3>
+                    <div class="info-grid">
+                        <div class="info-item">
+                            <span class="label">파일명</span>
+                            <span id="info-name" class="value">-</span>
+                        </div>
+                        <div class="info-item">
+                            <span class="label">유형</span>
+                            <span id="info-type" class="value">-</span>
+                        </div>
+                        <div class="info-item">
+                            <span class="label">해상도/파일</span>
+                            <span id="info-res" class="value">-</span>
+                        </div>
+                        <div class="info-item">
+                            <span class="label">부가 데이터</span>
+                            <span id="info-bands" class="value">-</span>
+                        </div>
+                    </div>
+                    <!-- NoData config (inline single row) -->
+                    <div class="nodata-inline">
+                        <span class="nodata-label">NoData</span>
+                        <div class="color-preview-container">
+                            <input type="color" id="nodata-color-picker" value="#000000">
+                            <div id="color-preview" class="color-preview"></div>
+                        </div>
+                        <input type="number" id="nodata-r" class="nodata-input" value="0" min="0" max="255"
+                            placeholder="R">
+                        <input type="number" id="nodata-g" class="nodata-input" value="0" min="0" max="255"
+                            placeholder="G">
+                        <input type="number" id="nodata-b" class="nodata-input" value="0" min="0" max="255"
+                            placeholder="B">
+                    </div>
+                </div>
+
+                <!-- Section 2: CRS Selection -->
+                <div class="modal-section crs-section">
+                    <h3>🌐 좌표계 설정</h3>
+                    <p class="crs-desc">데이터 배치를 위한 좌표 체계를 선택해주세요.</p>
+                    <div class="crs-options">
+                        <button class="crs-btn selected" data-epsg="5186">
+                            <strong>TM 중부 (EPSG:5186)</strong>
+                            <span>국가 지형도 / 산림청 표준</span>
+                        </button>
+                        <button class="crs-btn" data-epsg="4326">
+                            <strong>WGS84 (EPSG:4326)</strong>
+                            <span>GPS / 경위도 좌표</span>
+                        </button>
+                        <button class="crs-btn" data-epsg="none" style="border-color: var(--secondary);">
+                            <strong>좌표계 없음</strong>
+                            <span>현재 화면 중앙에 배치</span>
+                        </button>
+                    </div>
+                    <div class="crs-select-wrap">
+                        <label class="crs-select-label">기타 좌표계 선택</label>
+                        <select id="crs-select" class="crs-select">
+                            <option value="">— 직접 선택 —</option>
+                            <optgroup label="🇰🇷 대한민국">
+                                <option value="5179">UTM-K (EPSG:5179) / 네이버표준</option>
+                                <option value="5181">TM 중부원점 50만 (EPSG:5181)</option>
+                                <option value="5174">TM 중부 Bessel (EPSG:5174)</option>
+                            </optgroup>
+                            <optgroup label="🌍 세계 표준">
+                                <option value="3857">Web Mercator (EPSG:3857)</option>
+                                <option value="32652">UTM Zone 52N (EPSG:32652)</option>
+                            </optgroup>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="modal-footer">
+                    <button id="modal-confirm" class="modal-confirm">확인 및 가공 시작</button>
+                    <button id="modal-cancel" class="modal-cancel">취소</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 3D Model Placement Modal -->
+    <div id="model-modal" class="modal hidden">
+        <div class="modal-content">
+            <div class="modal-section data-info-section">
+                <h3>🏗️ 3D 모델 배치 설정</h3>
+                <div class="info-grid">
+                    <div class="info-item" style="grid-column: span 2;">
+                        <span class="label">파일명</span>
+                        <span id="model-info-name" class="value">-</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="label">포맷</span>
+                        <span id="model-info-format" class="value">-</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="label">정점 수</span>
+                        <span id="model-info-verts" class="value">분석 중...</span>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-section crs-section">
+                <h3>📍 배치 좌표</h3>
+                <p class="crs-desc">모델을 배치할 위치와 축척을 설정합니다.</p>
+                <div class="info-grid">
+                    <div class="input-group">
+                        <label>위도 (Lat)</label>
+                        <input type="number" id="model-lat" step="0.0001" value="36.0">
+                    </div>
+                    <div class="input-group">
+                        <label>경도 (Lon)</label>
+                        <input type="number" id="model-lon" step="0.0001" value="127.5">
+                    </div>
+                    <div class="input-group">
+                        <label>높이 (m)</label>
+                        <input type="number" id="model-height" step="1" value="0">
+                    </div>
+                    <div class="input-group">
+                        <label>축척 (Scale)</label>
+                        <input type="number" id="model-scale" step="0.1" value="1">
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button id="model-modal-confirm" class="modal-confirm">적용 및 배치</button>
+                <button id="model-modal-cancel" class="modal-cancel">취소</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+
+</html>
